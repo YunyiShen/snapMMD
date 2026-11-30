@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Default: only the zero/seed1 control. Submit remaining IDs after its audit.
-# Twelve full fits total, at most two concurrently, <=24 GPU-hours.
+# Fifteen full fits total, at most two concurrently, <=30 GPU-hours.
 # A separate 20-update pilot uses --time=00:10:00 and SNAPMMD_EPOCHS=20.
 #SBATCH --job-name=latent-init
 #SBATCH --partition=gpu
@@ -21,10 +21,11 @@ ROOT=$(cd "$ROOT" && pwd -P)
 PY=${SNAPMMD_PYTHON:-$HOME/venvs/snapmmd-drift-cuda/bin/python}
 RUNS=${SNAPMMD_RUNS:-/mnt/ceph/users/$USER/snapmmd-runs}
 ID=${SLURM_ARRAY_TASK_ID:?submit as an array}
-[[ "$ID" =~ ^([0-9]|1[01])$ ]] || { echo "array ID must be 0..11" >&2; exit 1; }
-CONDITIONS=(zero equal_05 equal_10 unequal)
-CONDITION=${CONDITIONS[$((ID % 4))]}
-SEED=$((1 + ID / 4))
+[[ "$ID" =~ ^([0-9]|1[0-4])$ ]] || { echo "array ID must be 0..14" >&2; exit 1; }
+CONDITIONS=(zero equal_05 equal_10 unequal unequal_small)
+N_CONDITIONS=${#CONDITIONS[@]}
+CONDITION=${CONDITIONS[$((ID % N_CONDITIONS))]}
+SEED=$((1 + ID / N_CONDITIONS))
 EPOCHS=${SNAPMMD_EPOCHS:-800}
 [[ "$EPOCHS" == 800 || "$EPOCHS" == 20 ]] || { echo "GPU launcher allows 20-update pilot or 800-update full fits." >&2; exit 1; }
 if [[ "$EPOCHS" == 20 && "$ID" != 0 ]]; then

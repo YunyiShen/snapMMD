@@ -122,15 +122,16 @@ class Invariants(unittest.TestCase):
 
     def test_gpu_job_mapping(self):
         script = Path(__file__).with_name("rusty_gpu.sbatch")
-        for i in range(12):
+        count = len(train.CONDITIONS)
+        for i in range(count * len(train.SEEDS)):
             env = dict(os.environ, SNAPMMD_REPO=str(train.REPO), SNAPMMD_DRY_RUN="1",
                        SLURM_ARRAY_TASK_ID=str(i), SLURM_ARRAY_JOB_ID="12345", SNAPMMD_EPOCHS="800")
             result = subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True, check=True)
             tokens = shlex.split(result.stdout)
-            self.assertEqual(tokens[tokens.index("--condition") + 1], list(train.CONDITIONS)[i % 4])
-            self.assertEqual(int(tokens[tokens.index("--seed") + 1]), 1 + i // 4)
+            self.assertEqual(tokens[tokens.index("--condition") + 1], list(train.CONDITIONS)[i % count])
+            self.assertEqual(int(tokens[tokens.index("--seed") + 1]), train.SEEDS[i // count])
             self.assertEqual(tokens[tokens.index("--epochs") + 1], "800")
-        env["SLURM_ARRAY_TASK_ID"] = "12"
+        env["SLURM_ARRAY_TASK_ID"] = str(count * len(train.SEEDS))
         self.assertNotEqual(subprocess.run(["bash", str(script)], env=env, capture_output=True).returncode, 0)
         env.update(SLURM_ARRAY_TASK_ID="1", SNAPMMD_EPOCHS="20")
         self.assertNotEqual(subprocess.run(["bash", str(script)], env=env, capture_output=True).returncode, 0)
@@ -170,7 +171,7 @@ class Invariants(unittest.TestCase):
             with patch.object(collect, "audit_fit", side_effect=mocked_audit), redirect_stdout(io.StringIO()):
                 self.assertEqual(collect.collect(args), 0)
             report = json.loads((out / "audit.json").read_text())
-            self.assertEqual(report["complete"], 10)
+            self.assertEqual(report["complete"], len(train.CONDITIONS) * len(train.SEEDS) - 2)
             self.assertFalse(report["all_fits_complete"])
             self.assertEqual(sum(f["status"] == "failed" for f in report["fits"]), 1)
             self.assertEqual(sum(f["status"] == "audit_error" for f in report["fits"]), 1)

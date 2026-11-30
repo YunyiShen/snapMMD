@@ -2,8 +2,8 @@
 
 This experiment changes the assumed initial proteins in the six-dimensional
 mRNA–protein model and refits the original SDE. The observed mRNA data and all
-training settings are shared. The four starts are `(0,0,0)`, `(0.5,0.5,0.5)`,
-`(1,1,1)` and `(0.1,0.5,1)`, with seeds 1–3: twelve fits.
+training settings are shared. The five starts are `(0,0,0)`, `(0.5,0.5,0.5)`,
+`(1,1,1)`, `(0.1,0.5,1)` and `(0.25,0.1,0.25)`, with seeds 1–3: fifteen fits.
 
 The true initial proteins were drawn from U(0,0.1). Neither their samples nor
 the archive's separate `y0` are supplied to training. Equal positive starts
@@ -73,18 +73,18 @@ must complete 800 updates and have both forecast errors within 2x the original
 ten-fit means. Otherwise inspect it before proceeding; do not tune to the test
 scores. This is a discrepancy screen, not a statistical equivalence test.
 
-After that check passes, submit the remaining eleven fits, at most two at once:
+After that check passes, submit the remaining fourteen fits, at most two at once:
 
 ```bash
-sbatch --array=1-11%2 \
+sbatch --array=1-14%2 \
   --export=ALL,SNAPMMD_EPOCHS=800,SNAPMMD_CONTROL_DIR="$snapmmd_control" \
   reproduction/fit/latent_initialization/rusty_gpu.sbatch
 ```
 
 Each remaining task independently verifies the completed control and unchanged
-training source before training. IDs 0–3 use seed 1, 4–7 seed 2, 8–11 seed 3; within
-each block the order is zero/equal_05/equal_10/unequal. Combining the separate
-control and remaining arrays still gives twelve fits, not thirteen.
+training source before training. IDs 0–4 use seed 1, 5–9 seed 2, 10–14 seed 3;
+within each block the order is zero/equal_05/equal_10/unequal/unequal_small.
+Together the separate control and remaining arrays give fifteen fits.
 
 ## Collect and inspect
 

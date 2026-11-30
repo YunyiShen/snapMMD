@@ -27,7 +27,8 @@ from models.missingobs import repressilator
 from common import mmd2, emd
 
 CONDITIONS = {"zero": (0., 0., 0.), "equal_05": (.5, .5, .5),
-              "equal_10": (1., 1., 1.), "unequal": (.1, .5, 1.)}
+              "equal_10": (1., 1., 1.), "unequal": (.1, .5, 1.),
+              "unequal_small": (.25, .1, .25)}
 SEEDS = (1, 2, 3)
 INITIAL = dict(alpha=1e-5, beta_m=10., beta_p=10., n=1., k=1.,
                gamma_m=10., gamma_p=10., sigma=.09)

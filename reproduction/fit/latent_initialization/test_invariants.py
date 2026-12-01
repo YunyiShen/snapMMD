@@ -168,8 +168,11 @@ class Invariants(unittest.TestCase):
 
             out = Path(tmp) / "summary"
             args = SimpleNamespace(runs=[root], output=out, control_check=False, allow_incomplete=True)
-            with patch.object(collect, "audit_fit", side_effect=mocked_audit), redirect_stdout(io.StringIO()):
+            console = io.StringIO()
+            with patch.object(collect, "audit_fit", side_effect=mocked_audit), redirect_stdout(console):
                 self.assertEqual(collect.collect(args), 0)
+            self.assertIn("missing prediction artifact", console.getvalue())
+            self.assertIn('"problems"', console.getvalue())
             report = json.loads((out / "audit.json").read_text())
             self.assertEqual(report["complete"], len(train.CONDITIONS) * len(train.SEEDS) - 2)
             self.assertFalse(report["all_fits_complete"])
@@ -250,6 +253,46 @@ class Invariants(unittest.TestCase):
                     with self.assertRaises(FileNotFoundError):
                         collect.collect(args)
                 self.assertFalse(args.output.exists())
+
+    def test_direct_w2_translation_layout_and_assignment(self):
+        from scipy.optimize import linear_sum_assignment
+        rng = np.random.default_rng(4)
+        storage = rng.normal(size=(17, 6))
+        p = storage[:, ::2]
+        q = p[rng.permutation(len(p))] + np.array([.1, -.2, .3])
+        cost = ((p[:, None, :] - q[None, :, :]) ** 2).sum(axis=2)
+        r, c = linear_sum_assignment(cost)
+        expected = np.sqrt(cost[r, c].mean())
+        self.assertFalse(p.flags.c_contiguous)
+        self.assertAlmostEqual(collect.direct_emd(p, q), expected, places=12)
+        # Large common offsets make the norm expansion lose short distances;
+        # direct coordinate differences must preserve this known translation.
+        a = np.array([[0., 0., 0.], [10., 0., 0.], [20., 0., 0.]]) + 1e10
+        b = a[[2, 0, 1]] + np.array([.25, 0., 0.])
+        self.assertAlmostEqual(collect.direct_emd(a, b), .25, places=12)
+        self.assertAlmostEqual(collect.direct_emd(np.array([[0.], [2.]]), np.array([[1.]])), 1.)
+        with self.assertRaises(ValueError):
+            collect.direct_emd(np.array([[np.nan]]), np.array([[1.]]))
+
+    def test_saved_scorer_avoids_training_distance_implementation(self):
+        with np.load(train.REPO / train.DATA_REL) as z:
+            target = z["Xs"][-1].copy()
+        with np.load(train.REPO / train.INTERP_REL) as z:
+            truth, times = z["Xs"].copy(), z["dts"].copy()
+        clouds = dict(forecast_first=target, interp=truth, interp_times=times)
+        with patch.object(train, "score_predictions", side_effect=RuntimeError("legacy scorer")), \
+                patch.object(train, "emd", side_effect=RuntimeError("legacy distance expansion")):
+            rows = collect.score_saved_predictions(clouds, train.REPO / train.DATA_REL,
+                                                    train.REPO / train.INTERP_REL)
+        self.assertEqual(len(rows), 11)
+        for row in rows:
+            if row["protocol"] != "persistence_last":
+                self.assertAlmostEqual(row["mmd2"], 0., places=12)
+                self.assertAlmostEqual(row["w2"], 0., places=12)
+        clouds["interp_times"] = times + 1
+        with self.assertRaisesRegex(ValueError, "Interpolation times"):
+            collect.score_saved_predictions(clouds, train.REPO / train.DATA_REL,
+                                             train.REPO / train.INTERP_REL)
 
 
 if __name__ == "__main__":

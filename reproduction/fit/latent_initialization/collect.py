@@ -5,6 +5,9 @@ import json
 from pathlib import Path
 
 import numpy as np
+import ot
+import scipy
+from scipy.spatial.distance import cdist
 import torch
 
 import train
@@ -25,6 +28,42 @@ def original_forecast_scores():
     return {"source": str(source), "sha256": train.sha256(source), "n": 10,
             "mmd2": float(np.mean([float(r["mmd2"]) for r in rows])),
             "w2": float(np.mean([float(r["emd"]) for r in rows]))}
+
+
+def direct_emd(p, q):
+    """Exact W2 with direct squared distances, avoiding a matrix-product expansion."""
+    p, q = np.asarray(p, dtype=np.float64), np.asarray(q, dtype=np.float64)
+    if (p.ndim != 2 or q.ndim != 2 or p.shape[1] != q.shape[1]
+            or not len(p) or not len(q) or not np.isfinite(p).all() or not np.isfinite(q).all()):
+        raise ValueError("W2 requires finite, nonempty clouds of matching dimension")
+    cost = cdist(p, q, metric="sqeuclidean")
+    return float(np.sqrt(ot.emd2(np.full(len(p), 1. / len(p)), np.full(len(q), 1. / len(q)),
+                                cost, numItermax=int(1e7))))
+
+
+def score_saved_predictions(clouds, data_path, interp_path):
+    """Independently re-score saved clouds; retain the training metric definitions."""
+    with np.load(data_path, allow_pickle=False) as z:
+        target, persistence = z["Xs"][-1].copy(), z["Xs"][-2].copy()
+        target_t = float(z["dts"][-1])
+    with np.load(interp_path, allow_pickle=False) as z:
+        truth, times = z["Xs"].copy(), np.asarray(z["dts"], dtype=float)
+    if not np.array_equal(times, clouds["interp_times"]):
+        raise ValueError("Interpolation times differ from held-out snapshots")
+    if len(clouds["interp"]) != len(truth):
+        raise ValueError("Wrong interpolation count")
+    cells = [("forecast_first", target_t, target, clouds["forecast_first"]),
+             ("persistence_last", target_t, target, persistence)]
+    cells += [("interp", float(t), x, y) for t, x, y in zip(times, truth, clouds["interp"])]
+    rows = []
+    for protocol, t, x, y in cells:
+        if y.shape != x.shape or not np.isfinite(y).all():
+            raise ValueError("Nonfinite or unequal-count observed prediction: " + protocol)
+        mm, ww = float(train.mmd2(x, y)["snap"]), direct_emd(x, y)
+        if not (np.isfinite(mm) and np.isfinite(ww)):
+            raise FloatingPointError("Nonfinite evaluation metric: " + protocol)
+        rows.append(dict(protocol=protocol, time=t, mmd2=mm, w2=ww))
+    return rows
 
 
 def audit_fit(folder, expected_epochs=800):
@@ -117,7 +156,7 @@ def audit_fit(folder, expected_epochs=800):
         if clouds[key].shape != shape or not np.isfinite(clouds[key]).all():
             raise ValueError("Invalid full-state predictions: " + key)
         np.testing.assert_array_equal(clouds[key[:-5]], clouds[key][..., :3])
-    metrics = train.score_predictions(clouds, data_path, interp_path)
+    metrics = score_saved_predictions(clouds, data_path, interp_path)
     recorded = read_csv(folder / "metrics.csv")
     if len(recorded) != 11:
         raise ValueError("Expected eleven metric rows")
@@ -127,7 +166,9 @@ def audit_fit(folder, expected_epochs=800):
     for row in metrics:
         old = recorded[(row["protocol"], row["time"])]
         for key in ("mmd2", "w2"):
-            np.testing.assert_allclose(row[key], float(old[key]), rtol=1e-10, atol=1e-12)
+            np.testing.assert_allclose(row[key], float(old[key]), rtol=1e-10, atol=1e-12,
+                                       err_msg="%s t=%g %s: re-scored clouds versus metrics.csv"
+                                       % (row["protocol"], row["time"], key))
     for key in ("mmd2", "w2"):
         mean = float(np.mean([r[key] for r in metrics if r["protocol"] == "interp"]))
         np.testing.assert_allclose(mean, summary["interp_mean_" + key], rtol=1e-10, atol=1e-12)
@@ -221,6 +262,9 @@ def collect(args):
     report = dict(expected=len(expected), complete=len(complete), missing=missing,
                   fits=[{k: v for k, v in f.items() if k in ("condition", "seed", "path", "status", "failure")} for f in fits],
                   interpolation_sd="population SD across per-fit time averages; no pooling times",
+                  w2_evaluation="POT exact OT; scipy.cdist squared Euclidean distances",
+                  evaluation_versions=dict(numpy=np.__version__, scipy=scipy.__version__, pot=ot.__version__),
+                  collector_sha256=train.sha256(Path(__file__)),
                   inputs={str(p): train.sha256(p) for folder in folders for p in folder.iterdir() if p.is_file()})
     if args.control_check:
         report["historical_forecast"] = history
@@ -231,7 +275,11 @@ def collect(args):
     else:
         report["all_fits_complete"] = len(fits) == len(complete) == len(expected) and not missing
     train.write_json(out / "audit.json", report)
-    print(json.dumps({k: v for k, v in report.items() if k not in ("inputs", "fits")}, indent=2))
+    console = {k: v for k, v in report.items() if k not in ("inputs", "fits")}
+    problems = [f for f in report["fits"] if f["status"] != "complete"]
+    if problems:
+        console["problems"] = problems
+    print(json.dumps(console, indent=2))
     if args.control_check:
         return 0 if report["ready_for_remaining"] else 2
     return 0 if report["all_fits_complete"] or args.allow_incomplete else 2

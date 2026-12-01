@@ -80,7 +80,15 @@ Git-ignored `reproduction/results/scores.csv`. These are its unchanged
 `5017e53b03baca6bad7f9a9dfd4b6ed358b0ebeb44d9641313d98556dec44a4f`).
 The original means are MMD² 0.005285239248661788 and W₂ 0.23074338462372698.
 If a previous audit failed after creating its output directory, preserve that
-directory and retry with a new `--output` path, for example a `-v2` suffix.
+directory and retry with a new `--output` path, for example a `-v3` suffix.
+
+The saved-cloud audit computes squared Euclidean distances directly with
+`scipy.spatial.distance.cdist`, then solves the same exact POT transport problem.
+This avoids the norm/matrix-product expansion, which produced inconsistent
+distances on a Rusty login node. Saved metrics must still agree at the original
+tolerances. Training files and their source checks are unchanged, so existing
+checkpoints remain compatible. The audit records its metric implementation,
+library versions and source hash, and prints any per-fit failure details.
 
 After that check passes, submit the remaining fourteen fits, at most two at once:
 

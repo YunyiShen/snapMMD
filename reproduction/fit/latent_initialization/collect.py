@@ -16,7 +16,8 @@ def read_csv(path):
 
 
 def original_forecast_scores():
-    source = train.REPO / "reproduction/results/scores.csv"
+    # Generated reproduction/results/ is git-ignored and absent in fresh clones.
+    source = Path(__file__).resolve().with_name("reference_forecasts.csv")
     rows = [r for r in read_csv(source)
             if r["method"] == "Ours" and r["task"] == "ReprProtein" and r["kind"] == "forecast"]
     if len(rows) != 10 or len({r["seed"] for r in rows}) != 10:
@@ -136,6 +137,8 @@ def audit_fit(folder, expected_epochs=800):
 
 def collect(args):
     torch.set_num_threads(1)
+    # Resolve the control reference before creating any output directory.
+    history = original_forecast_scores() if args.control_check else None
     folders = sorted({p.parent.resolve() for root in args.runs for p in root.rglob("config.json")})
     if not folders:
         raise ValueError("No run configurations found")
@@ -220,7 +223,6 @@ def collect(args):
                   interpolation_sd="population SD across per-fit time averages; no pooling times",
                   inputs={str(p): train.sha256(p) for folder in folders for p in folder.iterdir() if p.is_file()})
     if args.control_check:
-        history = original_forecast_scores()
         report["historical_forecast"] = history
         forecast = next((r for r in raw if r["protocol"] == "forecast_first"), None)
         ratios = {k: forecast[k] / history[k] for k in ("mmd2", "w2")} if forecast else {}

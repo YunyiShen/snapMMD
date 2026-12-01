@@ -73,6 +73,15 @@ must complete 800 updates and have both forecast errors within 2x the original
 ten-fit means. Otherwise inspect it before proceeding; do not tune to the test
 scores. This is a discrepancy screen, not a statistical equivalence test.
 
+The ten original protein forecast scores used by this check are bundled in
+`reference_forecasts.csv`, so a fresh checkout does not need the generated,
+Git-ignored `reproduction/results/scores.csv`. These are its unchanged
+`Ours`/`ReprProtein`/`forecast` rows (source SHA256
+`5017e53b03baca6bad7f9a9dfd4b6ed358b0ebeb44d9641313d98556dec44a4f`).
+The original means are MMD² 0.005285239248661788 and W₂ 0.23074338462372698.
+If a previous audit failed after creating its output directory, preserve that
+directory and retry with a new `--output` path, for example a `-v2` suffix.
+
 After that check passes, submit the remaining fourteen fits, at most two at once:
 
 ```bash

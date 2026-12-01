@@ -217,6 +217,40 @@ class Invariants(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Source differs"):
                 collect.audit_fit(folder)
 
+    def test_control_check_without_generated_results(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "runs/zero_s1"
+            folder.mkdir(parents=True)
+            (folder / "config.json").write_text("{}")
+            # Model/checkpoint validation is covered separately; this exercises
+            # the reference lookup and both outcomes of the control gate.
+            fit = dict(condition="zero", seed=1, path=str(folder), status="complete",
+                       parameters=[], config={}, summary={}, latent_scaling={})
+            args = SimpleNamespace(runs=[root / "runs"], output=root / "pass",
+                                   control_check=True, allow_incomplete=False)
+            with patch.object(train, "REPO", root):
+                self.assertFalse((root / "reproduction/results/scores.csv").exists())
+                old = collect.original_forecast_scores()
+                self.assertEqual(old["n"], 10)
+                self.assertAlmostEqual(old["mmd2"], 0.005285239248661788, places=15)
+                self.assertAlmostEqual(old["w2"], 0.23074338462372698, places=15)
+                self.assertEqual(Path(old["source"]).name, "reference_forecasts.csv")
+                fit["metrics"] = [dict(protocol=p, time=10., mmd2=old["mmd2"], w2=old["w2"])
+                                  for p in ("forecast_first", "interp", "persistence_last")]
+                with patch.object(collect, "audit_fit", return_value=fit), redirect_stdout(io.StringIO()):
+                    self.assertEqual(collect.collect(args), 0)
+                    self.assertTrue(json.loads((args.output / "audit.json").read_text())["ready_for_remaining"])
+                    fit["metrics"][0]["w2"] = 3 * old["w2"]
+                    args.output = root / "fail"
+                    self.assertEqual(collect.collect(args), 2)
+                    self.assertFalse(json.loads((args.output / "audit.json").read_text())["ready_for_remaining"])
+                args.output = root / "missing-reference"
+                with patch.object(collect, "original_forecast_scores", side_effect=FileNotFoundError("reference")):
+                    with self.assertRaises(FileNotFoundError):
+                        collect.collect(args)
+                self.assertFalse(args.output.exists())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
